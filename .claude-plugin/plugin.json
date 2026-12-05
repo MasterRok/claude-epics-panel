@@ -1,6 +1,6 @@
 {
   "name": "epics",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Epics panel: GitHub epics, their tickets and Claude Code session states in one pane",
   "author": {
     "name": "MasterRok"

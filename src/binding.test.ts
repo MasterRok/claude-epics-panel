@@ -1,5 +1,6 @@
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
 
+import { test } from './test-kit'
 import { bindSessions, briefLink, orchestratorOf, transcriptBrief } from './binding'
 import type { Epic, SessionRow } from './model'
 

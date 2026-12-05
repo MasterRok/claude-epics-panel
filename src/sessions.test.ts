@@ -1,5 +1,6 @@
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
 
+import { test } from './test-kit'
 import { pageCursor, parseSessions, recentSessions } from './sessions'
 
 test('rows are read, and what is missing or odd does not break them', () => {

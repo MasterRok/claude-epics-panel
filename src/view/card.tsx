@@ -4,7 +4,7 @@ import type { RenderElement } from 'claude-code'
 
 import type { ViewState } from '../model'
 import type { EpicView, TicketView } from '../panel-model'
-import { blockerName, plural, T } from '../text'
+import { blockerName, T } from '../text'
 import type { Elements } from './panel'
 
 export type CardHandlers = { openSession: (sessionId: string) => Promise<void>; close: () => Promise<void> }
@@ -62,7 +62,7 @@ export function drawCard(args: {
         <Text color={T.color[ticket.status]} dimColor={T.isDim[ticket.status]}>{`${T.mark[ticket.status]} ${T.status[ticket.status]}`}</Text>,
       )}
       {waits.length > 0 && fact(T.fact.waits, <Text>{waits.join(', ')}</Text>)}
-      {ticket.status !== 'done' && ticket.holds > 0 && fact(T.fact.holds, <Text>{plural(ticket.holds, 'тикет', 'тикета', 'тикетов')}</Text>)}
+      {ticket.status !== 'done' && ticket.holds > 0 && fact(T.fact.holds, <Text>{T.tickets(ticket.holds)}</Text>)}
       {ticket.sessions.length === 0 && fact(T.fact.session, <Text dimColor>{T.noSession}</Text>)}
       {ticket.sessions.map(({ row, ruleText }) => {
         const state = BY_STATE[row.state]

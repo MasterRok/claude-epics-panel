@@ -1,5 +1,6 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
 
+import { test } from '../test-kit'
 import { BLOCK, flowLines, foldChains, layoutFlow, linkPlace } from '../flow'
 import type { Place } from '../flow'
 import { epic723, sessions723 } from '../fixtures'

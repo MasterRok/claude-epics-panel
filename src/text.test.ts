@@ -1,5 +1,6 @@
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
 
+import { test } from './test-kit'
 import { blockerName, fitTitle } from './text'
 
 test('a long title is cut to the width with an ellipsis', () => {

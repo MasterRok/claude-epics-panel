@@ -1,4 +1,5 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
+import { test } from './test-kit'
 
 const NOON = Date.parse('2026-12-05T12:00:00.000Z')
 const AT = '2026-12-05T11:00:00.000Z'

@@ -1,5 +1,6 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
 
+import { test } from '../test-kit'
 import { epic723, sessions723 } from '../fixtures'
 import type { ViewMode } from '../model'
 import { cardOf, PANE, stage, textOf, walk } from '../stage'

@@ -1,5 +1,6 @@
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
 
+import { test } from './test-kit'
 import { epic723 } from './fixtures'
 import { flowLines, foldChains, layoutFlow, linkPlace } from './flow'
 import { reducedEdges, shownRows } from './graph'

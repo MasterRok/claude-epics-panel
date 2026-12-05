@@ -2,7 +2,7 @@
 
 An epics panel for the Claude desktop app (Code tab). The mod shows every open GitHub epic in the repositories you work in, the tickets of an epic in the order they can run, what is done, what is blocked, and which Claude Code session is on which ticket in what state. A click opens that session.
 
-The panel's interface is in Russian.
+The panel speaks English, Russian and the ten most spoken languages after them: Mandarin Chinese, Hindi, Spanish, Arabic, French, Bengali, Portuguese, Urdu, Indonesian and German (see [Language](#language)).
 
 Inspired by [Matt Pocock's skills](https://github.com/mattpocock/skills), which I like a lot: the panel grew out of running epics with his `implement` and `wayfinder` skills and extends that workflow with a view of the whole epic. It is my own project, not made or endorsed by Matt Pocock (see [Credits](#credits)).
 
@@ -34,11 +34,27 @@ A mod installed at the user scope from a terminal loads in the desktop app's ses
 
 ## Using it
 
-- Press «▦ Эпики» above the message box, or run `/epics`: the panel opens beside the chat.
+- Press «▦ Epics» above the message box, or run `/epics`: the panel opens beside the chat.
 - It opens on the epic of the session you press it in: the epic of the ticket that session works on, else the one it orchestrates, else the first epic of its repository.
-- «На всё окно» in its header gives it the whole window, «Сбоку» brings it back.
-- «Схема» (a top-down flowchart) and «Доска волн» (a board of waves) switch the view of the chosen epic; a click on a ticket opens its card with «Открыть сессию» and «Открыть в GitHub».
+- «Full window» in its header gives it the whole window, «Beside chat» brings it back.
+- «Flowchart» (top-down) and «Wave board» switch the view of the chosen epic; a click on a ticket opens its card with «Open session» and «Open in GitHub».
 - What one session read last is kept for all of them: the panel opens at once on that, under its own time, and then reads GitHub again.
+
+## Language
+
+The mod's `language` option picks the panel's language: `auto` (the default), `en`, `ru`, `zh`, `hi`, `es`, `ar`, `fr`, `bn`, `pt`, `ur`, `id` or `de`. On `auto` the panel follows, first match wins:
+
+1. Claude Code's own `language` setting (the language Claude answers in), a name such as `russian` or `Español` or a tag such as `pt-BR`;
+2. the system's language;
+3. English.
+
+Set the option in the `/config` menu of a terminal session (the row «Language» of the epics plugin), or in `~/.claude/settings.json`:
+
+```json
+{ "pluginConfigs": { "epics@claude-epics-panel": { "options": { "language": "ru" } } } }
+```
+
+The key is `epics@claude-epics-panel` for the installed mod and `epics` for a working copy named in `CLAUDE_CODE_PLUGIN_DIRS`. A new session, or `/reload-plugins`, picks up the change. Arabic and Urdu are drawn as the app draws right-to-left text in its cells; the panel's layout stays left-to-right.
 
 ## How it works
 

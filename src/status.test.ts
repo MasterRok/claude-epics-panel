@@ -1,8 +1,9 @@
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
 
+import { test } from './test-kit'
 import type { Blocker, SessionRow, SessionState, Ticket, TicketStatus } from './model'
 import { epicCounts, ticketStatus } from './status'
-import { plural, T } from './text'
+import { T } from './text'
 
 const open: Blocker = { repo: 'o/r', number: 1, isOpen: true }
 const ticket = (over: Partial<Ticket>): Ticket => ({ number: 2, title: 't', isOpen: true, labels: [], blockers: [], ...over })
@@ -48,7 +49,7 @@ test('epic counts', () => {
 })
 
 test('Russian plurals and status words', () => {
-  expect([1, 3, 11, 22, 25].map(n => plural(n, 'тикет', 'тикета', 'тикетов'))).toEqual([
+  expect([1, 3, 11, 22, 25].map(n => T.tickets(n))).toEqual([
     '1 тикет',
     '3 тикета',
     '11 тикетов',

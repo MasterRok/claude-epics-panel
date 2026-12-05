@@ -2,9 +2,34 @@
   "name": "epics",
   "version": "0.1.0",
   "description": "Epics panel: GitHub epics, their tickets and Claude Code session states in one pane",
-  "author": { "name": "MasterRok" },
+  "author": {
+    "name": "MasterRok"
+  },
   "homepage": "https://github.com/MasterRok/claude-epics-panel",
   "repository": "https://github.com/MasterRok/claude-epics-panel",
   "license": "MIT",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Language",
+      "description": "The panel's language. auto follows Claude Code's language setting, then the system's language, then English.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "en",
+        "ru",
+        "zh",
+        "hi",
+        "es",
+        "ar",
+        "fr",
+        "bn",
+        "pt",
+        "ur",
+        "id",
+        "de"
+      ]
+    }
+  }
 }

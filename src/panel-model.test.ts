@@ -1,5 +1,6 @@
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
 
+import { test } from './test-kit'
 import { epic723, sessions723 } from './fixtures'
 import { buildPanel, chainOf, epicOfSession } from './panel-model'
 

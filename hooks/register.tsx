@@ -19,7 +19,8 @@ import {
   selfIdOf,
 } from '../src/refresh'
 import { DEFAULT_VIEW, EMPTY_LOADED } from '../src/state'
-import { T } from '../src/text'
+import { pickLocale, systemLocale } from '../src/i18n/locale'
+import { setLocale, T } from '../src/text'
 import { drawBoard } from '../src/view/board'
 import { drawCard } from '../src/view/card'
 import { drawFlowchart } from '../src/view/flowchart'
@@ -272,8 +273,15 @@ function runTimers($: EngineInterface): void {
   }
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  // The language: the mod's option, else Claude Code's `language` setting
+  // (read once the session starts), else the system's. Set here too, so a
+  // drawing made before the session starts speaks the option's language.
+  setLocale(pickLocale({ option: options.language, system: systemLocale() }))
+
   on('session.start', async ($, e, next) => {
+    const setting = await $.settings.read({ key: 'language' }).catch(() => undefined)
+    setLocale(pickLocale({ option: options.language, setting, system: systemLocale() }))
     await $.command.register({ name: 'epics', description: 'Open the epics panel' })
     await restorePrefs($)
     if ((await paneState($)) !== 'closed') {

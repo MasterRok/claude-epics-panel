@@ -38,7 +38,7 @@ He wants one panel inside the Claude desktop app (Code tab) that shows every ope
 - The mod API is cell-based (Ink-like `Box` / `Text` / `Button` / `Link`, sizes in character cells) plus `Svg` as a non-clickable image. There is no DOM.
 - The `claude` binary on the owner's PATH is 2.1.325 and rejects valid mods of this engine. Validate and test with the app's own engine: `~/Library/Application Support/Claude/claude-code/<version>/<hash>/claude.app/Contents/MacOS/claude` (`plugin validate`, `plugin test`), picking the newest version folder.
 - The mod-authoring reference (types, examples, rules) is the built-in `plugin-authoring` skill of Claude Code; load it before writing mod code.
-- The owner's coding rules apply: TDD, no single-line `if` without braces, documents and comments in English, UI strings in Russian.
+- The owner's coding rules apply: TDD, no single-line `if` without braces, documents and comments in English, UI strings in Russian. (Since 2026-12-05 the UI speaks twelve languages, Russian among them: see "Language" below.)
 
 ## What the probe proved
 
@@ -142,6 +142,17 @@ Opened by the «▦ Эпики» button in the band above the prompt, or by the 
 **Floating card**: appears at the top right of the right side, over the content, and stays in view while the view scrolls. It holds number and title, epic, type (label), status, "ждёт" (open blockers), "держит" (count), the session(s) with state, and the buttons "Открыть сессию" (only with a session) and "Открыть в GitHub". A close control or a second click on the ticket hides it. Opening and closing it must not move anything else. The flowchart keeps a free gutter for the card when it is narrower than the pane.
 
 **Opening a session**: `open_session_in` with `target: "focus"`; if the call is refused, the card says so and shows the session's `claude://` link as plain text to copy (the desktop surface makes links only of `https:` addresses).
+
+### Language
+
+Added on 2026-12-05 at the owner's request: English and the ten most spoken languages after it, by total speakers. Russian is one of those ten; German, the next one, takes its place in the list, so the panel speaks English, Russian, Mandarin Chinese (simplified), Hindi, Spanish, Arabic, French, Bengali, Portuguese, Urdu, Indonesian and German.
+
+- Every word lives in one dictionary per language, `src/i18n/<code>.ts`, typed by `src/i18n/strings.ts`, so a dictionary that misses a word does not type-check. Marks, colours and the layout of figures (`#723 … · ✓ 2/8`) are the same in every language and stay in `src/text.ts`, which exports `T`, the words of the chosen language, as a live binding.
+- A count of tickets ("держит 3 тикета") is a function of each dictionary, since the form of the word follows the number differently in each language (Russian three forms, Arabic one, two, a plural for 3–10 and the singular from 11).
+- The language is the mod's `language` option (`userConfig`, a picker over `auto` and the twelve codes). On `auto`, the first match wins: Claude Code's own `language` setting, read as a name (`russian`, `Español`, `中文`) or a tag (`pt-BR`); the system's locale (`Intl`); English. The option is read when the module loads, the setting when the session starts.
+- Notes about repositories are stored as text in the snapshot, so after a change of language the old ones stay until the next GitHub read replaces them.
+- Arabic and Urdu are right-to-left. The panel is laid out in cells, left to right; the app draws each text's direction itself.
+- The tests pin Russian (`src/test-kit.ts`), the language they were written in; the language tests name their own.
 
 ### Refresh
 

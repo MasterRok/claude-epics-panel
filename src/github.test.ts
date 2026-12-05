@@ -1,5 +1,6 @@
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
 
+import { test } from './test-kit'
 import { ghProblem, isUnreadableRepo, listArgv, parseListPage, parseTickets, repoFromRemote, ticketsArgv } from './github'
 
 const LIST = JSON.stringify({

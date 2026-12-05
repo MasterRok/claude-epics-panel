@@ -3,11 +3,11 @@
 // Nothing here touches `$.state`: `hooks/register.tsx` applies what is loaded.
 import type { EngineInterface } from 'claude-code'
 
-import { keepBindings } from './binding'
+import { keepBindings, transcriptBrief } from './binding'
 import { GH, ghProblem, ISSUES_PER_PAGE, isUnreadableRepo, listArgv, parseListPage, parseTickets, repoFromRemote, ticketsArgv } from './github'
 import type { ListedIssue } from './github'
 import type { Binding, Epic, Loaded, SessionRow, Ticket } from './model'
-import { parseSessions, recentSessions } from './sessions'
+import { pageCursor, parseSessions, recentSessions, unheardSessions } from './sessions'
 import { T } from './text'
 import { bindingsIn, cachedRepo, foldersIn, promptedIn, snapshotIn } from './trust'
 import type { Snapshot } from './trust'
@@ -418,4 +418,63 @@ export async function recordBrief($: EngineInterface, link: { repo: string; issu
   }
 
   return { selfId, isStored: false }
+}
+
+// `list_events` pages a transcript from its newest messages back.
+const EVENTS_PER_PAGE = 1000
+const MAX_EVENT_PAGES = 10
+
+// The oldest page of a session's transcript in the app, or undefined when the
+// transcript is longer than the pages read. Throws when the app gave no page.
+async function oldestPage($: EngineInterface, sessionId: string): Promise<string | undefined> {
+  let before: string | undefined
+  for (let index = 0; index < MAX_EVENT_PAGES; index += 1) {
+    const args = before === undefined ? { session_id: sessionId, limit: EVENTS_PER_PAGE } : { session_id: sessionId, limit: EVENTS_PER_PAGE, before_uuid: before }
+    const page = await callText($, 'ccd_session_mgmt', 'list_events', args)
+    before = pageCursor(page)
+    if (before === undefined) {
+      return page
+    }
+  }
+
+  return undefined
+}
+
+// The brief of every session whose first prompt the mod never heard (it
+// started before the mod was loaded in it), read once from the first message
+// of its transcript and stored as the mod stores a brief it hears; the
+// session is then marked as having had its first prompt. A session whose
+// transcript holds no message yet, or that the app would not page, is read
+// again next time; one too long to page is marked with no brief. Returns how
+// many briefs were stored.
+export async function readBriefs($: EngineInterface, data: { sessions: SessionRow[]; repoOfCwd: Record<string, string>; selfId: string | null }): Promise<number> {
+  const stored = await storedBindings($)
+  const unheard = unheardSessions({
+    ...data,
+    boundIds: new Set(stored.map(binding => binding.sessionId)),
+    prompted: promptedIn(await $.store.get(KEYS.prompted)),
+    now: await $.clock.now(),
+  })
+  let count = 0
+  for (const row of unheard) {
+    let page: string | undefined
+    try {
+      page = await oldestPage($, row.id)
+    } catch {
+      continue
+    }
+    const brief = page === undefined ? null : transcriptBrief(page)
+    if (brief === undefined) {
+      continue
+    }
+    if (brief !== null) {
+      if (!(await recordBrief($, brief, row.id)).isStored) {
+        continue
+      }
+      count += 1
+    }
+    await claimFirstPrompt($, row.id)
+  }
+
+  return count
 }

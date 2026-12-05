@@ -4,7 +4,20 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { ViewMode } from '../src/model'
 import { briefLink, isTypedPrompt, promptLine } from '../src/binding'
 import { buildPanel, epicOfSession } from '../src/panel-model'
-import { applyGithub, applySessions, applySnapshot, claimFirstPrompt, isSameSessions, leaveSnapshot, loadGithub, loadSessions, readSnapshot, recordBrief, selfIdOf } from '../src/refresh'
+import {
+  applyGithub,
+  applySessions,
+  applySnapshot,
+  claimFirstPrompt,
+  isSameSessions,
+  leaveSnapshot,
+  loadGithub,
+  loadSessions,
+  readBriefs,
+  readSnapshot,
+  recordBrief,
+  selfIdOf,
+} from '../src/refresh'
 import { DEFAULT_VIEW, EMPTY_LOADED } from '../src/state'
 import { T } from '../src/text'
 import { drawBoard } from '../src/view/board'
@@ -23,6 +36,7 @@ const SESSIONS_EVERY_MS = 5_000
 // click, heard twice.
 const SAME_CLICK_MS = 500
 const GITHUB_EVERY_MS = 60_000
+const BRIEFS_EVERY_MS = 60_000
 
 // The mod's two state values. Every read and write of them is in this file.
 // Change a tag when the fields of its value change: it declines what an
@@ -55,6 +69,28 @@ async function refreshGithub($: EngineInterface, isForced = false): Promise<void
     await leaveSnapshot($, load)
   } finally {
     isReadingGithub = false
+  }
+}
+
+// The briefs of sessions that started before the mod was loaded in them, read
+// from their transcripts: at the first session tick of an open pane, then at
+// most once a minute, one read at a time. What it stores goes on show at once.
+let isReadingBriefs = false
+let briefsReadAt: number | null = null
+
+async function refreshBriefs($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  if (isReadingBriefs || (briefsReadAt !== null && now - briefsReadAt < BRIEFS_EVERY_MS)) {
+    return
+  }
+  isReadingBriefs = true
+  briefsReadAt = now
+  try {
+    if ((await readBriefs($, await read($, loaded))) > 0) {
+      await refreshSessions($)
+    }
+  } finally {
+    isReadingBriefs = false
   }
 }
 
@@ -206,6 +242,7 @@ async function tickSessions($: EngineInterface): Promise<void> {
     haltTimers()
   } else if (state === 'placed') {
     await refreshSessions($)
+    await refreshBriefs($)
   }
 }
 

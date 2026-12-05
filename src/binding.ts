@@ -33,6 +33,60 @@ export function briefLink(promptText: string): { repo: string; issue: number } |
   return { repo, issue: Number(issue) }
 }
 
+// A message of the app's `list_events` transcript starts a line with who
+// spoke; the lines up to the next such line are its text.
+const MESSAGE_START = /^\[(user|assistant|result|system)\] /
+
+// The text of the first message the person (or the starting session) sent,
+// as the oldest page of `list_events` shows it.
+function firstUserMessage(page: string): string | undefined {
+  const lines = page.split('\n')
+  const start = lines.findIndex(line => line.startsWith('[user] '))
+  if (start === -1) {
+    return undefined
+  }
+  const rest = lines.slice(start + 1)
+  const end = rest.findIndex(line => MESSAGE_START.test(line))
+
+  return [(lines[start] as string).slice('[user] '.length), ...(end === -1 ? rest : rest.slice(0, end))].join('\n')
+}
+
+// How the app opens the first message of a session another one started: the
+// starter's background, then «Task:» on a line of its own and the prompt
+// the session was started with under it.
+const STARTER_BACKGROUND = 'Background (from the session that started this one):'
+const TASK = 'Task:'
+
+// The line a brief is read from in a transcript's first message: a typed
+// command is kept in tags, its name and its arguments; a started session's
+// prompt is under the last «Task:», as the background comes before it.
+function transcriptLine(message: string): string {
+  const name = /<command-name>([^<]*)<\/command-name>/.exec(message)?.[1]
+  const args = /<command-args>([^<]*)<\/command-args>/.exec(message)?.[1]
+  if (name !== undefined) {
+    return `${name.startsWith('/') ? name : `/${name}`} ${args ?? ''}`
+  }
+  const lines = message.split('\n')
+  const task = lines.lastIndexOf(TASK)
+  if (message.includes(STARTER_BACKGROUND) && task !== -1) {
+    return lines.slice(task + 1).join('\n')
+  }
+
+  return message
+}
+
+// The issue the first message of a session's transcript names as its brief,
+// by the rule of `briefLink`, for a session the mod did not hear start: null
+// when that message names none, undefined when the page holds no message yet.
+export function transcriptBrief(page: string): { repo: string; issue: number } | null | undefined {
+  const message = firstUserMessage(page)
+  if (message === undefined) {
+    return undefined
+  }
+
+  return briefLink(transcriptLine(message)) ?? null
+}
+
 // Where a prompt comes from when it is no one's typing: the app's own
 // notices, other sessions' messages, schedules and plugins. Such a prompt
 // is never a session's brief. Origins left out (the person's Enter, the

@@ -41,10 +41,10 @@ A mod installed at the user scope from a terminal loads in the desktop app's ses
 ## How it works
 
 - **Which repositories.** Every repository that a non-archived session of the last 30 days lives in, found from the session's folder (`git remote get-url origin`, github.com only).
-- **What it costs.** While the panel is open it reads the session list every 5 seconds and GitHub every 60 seconds, about 2 points of the hourly GraphQL quota per repository a minute. While it is closed nothing runs.
+- **What it costs.** While the panel is open it reads the session list every 5 seconds and GitHub every 60 seconds, about 2 points of the hourly GraphQL quota per repository a minute. While it is closed nothing runs. A session that started before the mod was loaded in it has its first message read once, at most one round a minute, to find its brief (below).
 - **Ticket status.** One status per ticket merges GitHub and the session on it: done, waiting for you, failed, working, finished unread, idle, blocked, your step (label `ready-for-human`), ready to start.
 - **Which session is on which ticket**, first match wins:
-  1. The link in the command a session was started with: `/mattpocock-skills:implement <ticket link>`, `/mattpocock-skills:wayfinder <map link> <ticket link>` or `/orchestrator <epic link>`.
+  1. The link in the command a session was started with: `/mattpocock-skills:implement <ticket link>`, `/mattpocock-skills:wayfinder <map link> <ticket link>` or `/orchestrator <epic link>`. The mod hears it as the session starts; for a session that started before the mod was loaded, the panel reads it once from the first message of the session's transcript.
   2. `#<number>` in the session's title.
   3. A number in the session's branch name (`claude/22-…`).
 

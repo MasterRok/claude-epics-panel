@@ -1,0 +1,12 @@
+{
+  "name": "claude-epics-panel",
+  "description": "The epics panel for the Claude desktop app",
+  "owner": { "name": "MasterRok" },
+  "plugins": [
+    {
+      "name": "epics",
+      "source": "./",
+      "description": "Epics panel: GitHub epics, their tickets and Claude Code session states in one pane"
+    }
+  ]
+}

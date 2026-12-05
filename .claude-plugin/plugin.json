@@ -1,0 +1,10 @@
+{
+  "name": "epics",
+  "version": "0.1.0",
+  "description": "Epics panel: GitHub epics, their tickets and Claude Code session states in one pane",
+  "author": { "name": "MasterRok" },
+  "homepage": "https://github.com/MasterRok/claude-epics-panel",
+  "repository": "https://github.com/MasterRok/claude-epics-panel",
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

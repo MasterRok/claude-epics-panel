@@ -4,6 +4,8 @@ An epics panel for the Claude desktop app (Code tab). The mod shows every open G
 
 The panel's interface is in Russian.
 
+Inspired by [Matt Pocock's skills](https://github.com/mattpocock/skills), which I like a lot: the panel grew out of running epics with his `implement` and `wayfinder` skills and extends that workflow with a view of the whole epic. It is my own project, not made or endorsed by Matt Pocock (see [Credits](#credits)).
+
 ## What you need
 
 - The Claude desktop app, Code tab. The panel draws only there; in a terminal, VS Code or the phone `/epics` answers with one line saying so.
@@ -66,6 +68,10 @@ scripts/engine.sh plugin validate .
 ```
 
 To run a working copy in every desktop session, name its folder in `CLAUDE_CODE_PLUGIN_DIRS` in the `env` block of `~/.claude/settings.json` (and leave the installed copy out, so the mod is not loaded twice); a session loads it when it starts.
+
+## Credits
+
+This mod is inspired by [Matt Pocock's skills](https://github.com/mattpocock/skills) and built to extend what they do: his skills run the tickets, the panel shows the whole epic and the sessions on it. The `/mattpocock-skills:implement` and `/mattpocock-skills:wayfinder` commands and the `wayfinder:*` labels the panel recognises come from his skills and belong to him; the panel only reads them. The panel itself is an independent project by MasterRok, not affiliated with or endorsed by Matt Pocock.
 
 ## License
 

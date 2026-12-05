@@ -23,6 +23,9 @@ import { CHAIN_COLOR, chainHeight, drawChainCard, drawTicketCard } from './ticke
 const START_TITLE = 26
 const START_FRAME = 4
 const START_HEIGHT = 2
+// A free row under the chart: the desktop draws the sideways scrollbar inside
+// the scrolling Box, over its last row, and would cover the lowest cards.
+const SCROLLBAR_ROWS = 1
 
 export function drawFlowchart(args: {
   el: Elements
@@ -76,7 +79,7 @@ export function drawFlowchart(args: {
   return (
     <Box flexDirection="column" marginTop={1}>
       {/* A wave wider than the pane scrolls sideways instead of being cut. */}
-      <Box position="relative" flexDirection="column" width={layout.width} height={layout.height} overflowX="scroll">
+      <Box position="relative" flexDirection="column" width={layout.width} height={layout.height + SCROLLBAR_ROWS} overflowX="scroll">
         {flowLines(layout, placeOf).map(line => (
           <Box
             position="absolute"

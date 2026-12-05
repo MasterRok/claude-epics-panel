@@ -169,13 +169,24 @@ test('cards sit where the layout puts them, one block in size, in a chart that s
   const layout = layout723()
   const chart = await chartOf(ui)
   // The start two lines tall, a gap of three lines (one channel), three rows of blocks three lines tall,
-  // a gap of five lines (three channels) and one of three (one channel).
-  expect([chart?.props.position, chart?.props.width, chart?.props.height]).toEqual(['relative', layout.width, 22])
+  // a gap of five lines (three channels) and one of three (one channel), then the scrollbar's row.
+  expect([chart?.props.position, chart?.props.width, chart?.props.height]).toEqual(['relative', layout.width, 23])
   expect(await placedCards(ui)).toEqual(layout.blocks)
   // A single card is three cells tall: a status line, a title line and the border.
   expect(BLOCK.height).toBe(3)
   expect(layout.blocks.every(block => block.height === BLOCK.height)).toBe(true)
   expect((await cardOf(ui, 726))?.props.height).toBe(3)
+  await ui.unmount()
+})
+
+test('the chart keeps a free row under its lowest card, where the sideways scrollbar draws without covering it', async ($, on) => {
+  stage(on, { loaded: seeded() })
+  const ui = await $.ui.mount(PANE)
+  const layout = layout723()
+  const chart = await chartOf(ui)
+  const lowest = Math.max(...layout.blocks.map(block => block.row + block.height))
+  expect(lowest).toBe(layout.height)
+  expect(chart?.props.height).toBe(layout.height + 1)
   await ui.unmount()
 })
 
@@ -243,7 +254,8 @@ test('a chain card is as tall as its lines and the frame, with its stripe colour
   const layout = layoutFlow(rows, [[30, 34], [30, 35]], BLOCK, new Map([[30, 5]]), start)
   expect(await placedCards(ui)).toEqual(layout.blocks)
   expect(layout.blocks.map(block => [block.number, block.row, block.height])).toEqual([[30, 4, 5], [34, 12, 3], [35, 12, 3]])
-  expect((await chartOf(ui))?.props.height).toBe(15)
+  // The lowest cards end on line 15, the scrollbar's row is under them.
+  expect((await chartOf(ui))?.props.height).toBe(16)
   await ui.unmount()
 })
 

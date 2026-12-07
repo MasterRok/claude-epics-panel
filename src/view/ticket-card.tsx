@@ -4,30 +4,64 @@
 // on the board. The whole card is the press target: a Button holds only
 // strings and `Text`, so each line is a Button of its own, all with one
 // press, stacked in a column that stretches them across the card; the
-// keyboard reaches them. The pointer is heard by a press area laid over the
-// whole card (`press-area.tsx`), drawn last, so it is on top. A single chain
-// of the flowchart is one card with a line per ticket (`drawChainCard`),
-// each line with an area of its own.
-import type { RenderElement } from 'claude-code'
+// keyboard reaches them. A single chain of the flowchart is one card with a
+// line per ticket (`chainFace`).
+//
+// A card is made in two steps: its face (`ticketFace`, `chainFace`), every
+// word and colour of it as plain data, in the panel's language; and its
+// drawing (`drawFace`), from the face alone. The hooks module draws the board's
+// cards; the flowchart is drawn by a surface module of its own (`chart.tsx`),
+// which runs where the panel's language is not known and is handed the faces.
+import type { ClientElements, RenderElement } from 'claude-code'
 
+import { CARD_FRAME, DEFAULT_ZOOM, zoomOf } from '../canvas'
+import type { Zoom } from '../canvas'
 import { BLOCK } from '../flow'
 import type { TicketStatus } from '../model'
 import type { Chain, TicketView } from '../panel-model'
 import { fitTitle, T } from '../text'
-import type { Elements } from './panel'
-import { pressKey } from './press-area'
-import type { PressAreaProps } from './press-area'
 
-// As wide as a block of the flowchart, so the card fills the place laid out for it.
+// The elements a card is drawn with: the same in the hooks module's table and a surface module's.
+export type CardElements = Pick<ClientElements, 'Box' | 'Text' | 'Button'>
+
+// As wide as a block of the flowchart at 100%, so the card fills the place laid out for it.
 export const CARD_COLUMNS = BLOCK.width
-// What a card needs around its lines, in cells: the border, which the
-// desktop draws thinner than a cell.
-const CARD_FRAME = 1
 // How wide the status stripe is, in cells.
 const STRIPE_WIDTH = 0.4
-// The characters a line of a card holds: the card less a cell of border on
-// either side, the stripe and a cell either side of the text.
-const CARD_LINE = Math.floor(CARD_COLUMNS - 2 - STRIPE_WIDTH - 2)
+
+// A piece of a card's line: a plain string, or a `Text` with these props.
+export type Run = string | { text: string; color?: string; dimColor?: boolean; bold?: boolean; maxLines?: number; wrap?: 'truncate-end' }
+
+// A line of a card: a Button keyed `key` that presses ticket `ticket`.
+export type FaceLine = { key: string; ticket: number; runs: Run[] }
+
+export type TicketFace = {
+  kind: 'ticket'
+  number: number
+  width: number
+  height: number
+  size: Zoom['size']
+  border?: string
+  stripe: string
+  lines: FaceLine[]
+}
+
+export type ChainFace = {
+  kind: 'chain'
+  width: number
+  height: number
+  size: Zoom['size']
+  border: string
+  rows: { stripe: string; line: FaceLine }[]
+}
+
+export type Face = TicketFace | ChainFace
+
+// The characters a line of a card `width` cells wide holds: the card less a
+// cell of border on either side, the stripe and a cell either side of the text.
+function lineChars(width: number): number {
+  return Math.floor(width - 2 - STRIPE_WIDTH - 2)
+}
 
 // How tall the card of a chain of `tickets` is: a line each, and the frame.
 export function chainHeight(tickets: number): number {
@@ -67,14 +101,12 @@ function borderColor(status: TicketStatus, place: keyof typeof CHAIN_COLOR | und
 }
 
 // How a ticket's press line starts: the chain mark, the number (bold when
-// chosen) and a space, as children of its Button.
-function lineStart(el: Elements, number: number, chosen: number | null, chain: Chain): (string | RenderElement)[] {
-  const { Text } = el
-
+// chosen) and a space.
+function lineStart(number: number, chosen: number | null, chain: Chain): Run[] {
   const place = chainPlace(number, chosen, chain)
-  const mark = place === undefined ? '' : <Text color={CHAIN_COLOR[place]}>{chainMark(number, chosen, chain)}</Text>
+  const mark: Run = place === undefined ? '' : { text: chainMark(number, chosen, chain), color: CHAIN_COLOR[place] }
 
-  return [mark, number === chosen ? <Text bold>{`#${number}`}</Text> : `#${number}`, ' ']
+  return [mark, number === chosen ? { text: `#${number}`, bold: true } : `#${number}`, ' ']
 }
 
 // The mark a ticket's label starts with when a ticket is chosen: the chosen
@@ -93,20 +125,13 @@ export function chainMark(number: number, chosen: number | null, chain: Chain): 
   return ''
 }
 
-// The press area of ticket `number`: a `Client` over the whole of its
-// relative parent, drawn after what the parent holds so it is on top.
-function pressArea(el: Elements, number: number): RenderElement {
-  const { Box, Client } = el
-
-  return (
-    <Box position="absolute" top={0} left={0} right={0} bottom={0}>
-      <Client key={pressKey(number)} module="./press-area.tsx" props={{ ticket: number } satisfies PressAreaProps} width="100%" height="100%" />
-    </Box>
-  )
+// What a line holds before a ticket's title, in characters: chain mark, number and status mark.
+function usedBefore(ticket: TicketView, chosen: number | null, chain: Chain): number {
+  return [...[chainMark(ticket.number, chosen, chain), `#${ticket.number} `, `${T.mark[ticket.status]} `].join('')].length
 }
 
-export function drawTicketCard(args: {
-  el: Elements
+// A ticket's card, as words and colours.
+export function ticketFace(args: {
   ticket: TicketView
   chosen: number | null
   chain: Chain
@@ -114,100 +139,148 @@ export function drawTicketCard(args: {
   blockers?: string
   // The card's height in cells, when it is placed on a grid.
   height?: number
-  // How many lines the title may take: one is cut to the line with an ellipsis.
-  titleLines: 1 | 2
-  onPress: () => Promise<void>
-}): RenderElement {
-  const { Box, Text, Button } = args.el
+  // How many lines the title may take: one is cut to the line with an
+  // ellipsis; none puts the title on the status line, after the mark.
+  titleLines: 0 | 1 | 2 | 3
+  // The zoom: the card's width and its text size. 100% when not given.
+  zoom?: Zoom
+}): TicketFace {
   const { ticket } = args
+  const zoom = args.zoom ?? zoomOf(DEFAULT_ZOOM)
+  const chars = lineChars(zoom.width)
   const isDim = T.isDim[ticket.status]
+  const color = T.color[ticket.status]
   const lineCount = 1 + args.titleLines + (args.blockers === undefined ? 0 : 1)
-  // A line of the card: a Button of its own with the card's one press.
-  const line = (key: string, children: (string | RenderElement)[]): RenderElement => (
-    <Button key={key} plain onPress={() => args.onPress()}>
-      {children}
-    </Button>
-  )
+  const line = (key: string, runs: Run[]): FaceLine => ({ key, ticket: ticket.number, runs })
+  const start = lineStart(ticket.number, args.chosen, args.chain)
+  const lines: FaceLine[] = [
+    args.titleLines === 0
+      ? // With no title line the status line holds the mark alone, and the title after it.
+        line(`ticket-${ticket.number}`, [
+          ...start,
+          { text: T.mark[ticket.status], color, dimColor: isDim },
+          { text: ` ${fitTitle(ticket.title, chars - usedBefore(ticket, args.chosen, args.chain))}`, maxLines: 1, wrap: 'truncate-end', dimColor: isDim },
+        ])
+      : line(`ticket-${ticket.number}`, [...start, { text: `${T.mark[ticket.status]} ${T.status[ticket.status]}`, color, dimColor: isDim }]),
+  ]
+  // In the chart one title line is cut, dim with a dim status; more lines wrap, as on the board.
+  if (args.titleLines === 1) {
+    lines.push(line(`ticket-${ticket.number}-title`, [{ text: fitTitle(ticket.title, chars), maxLines: 1, wrap: 'truncate-end', dimColor: isDim }]))
+  } else if (args.titleLines > 1) {
+    lines.push(line(`ticket-${ticket.number}-title`, [{ text: ticket.title, maxLines: args.titleLines }]))
+  }
+  if (args.blockers !== undefined) {
+    lines.push(line(`ticket-${ticket.number}-blockers`, [{ text: args.blockers, dimColor: true }]))
+  }
+  const border = borderColor(ticket.status, chainPlace(ticket.number, args.chosen, args.chain))
 
-  return (
-    <Box
-      position="relative"
-      width={CARD_COLUMNS}
-      height={args.height}
-      flexDirection="row"
-      borderStyle="round"
-      borderColor={borderColor(ticket.status, chainPlace(ticket.number, args.chosen, args.chain))}
-      backgroundColor="inverseText"
-      paddingRight={1}
-    >
-      <Box width={STRIPE_WIDTH} height={args.height === undefined ? lineCount : args.height - CARD_FRAME} backgroundColor={stripeColor(ticket.status)} />
-      <Box flexDirection="column" alignItems="stretch" flexGrow={1} flexShrink={1} paddingLeft={1}>
-        {line(`ticket-${ticket.number}`, [
-          ...lineStart(args.el, ticket.number, args.chosen, args.chain),
-          <Text color={T.color[ticket.status]} dimColor={isDim}>{`${T.mark[ticket.status]} ${T.status[ticket.status]}`}</Text>,
-        ])}
-        {/* In the chart the title is one line, dim with a dim status; on the board two lines, as before. */}
-        {line(`ticket-${ticket.number}-title`, [
-          args.titleLines === 1 ? (
-            <Text maxLines={1} wrap="truncate-end" dimColor={isDim}>
-              {fitTitle(ticket.title, CARD_LINE)}
-            </Text>
-          ) : (
-            <Text maxLines={2}>{ticket.title}</Text>
-          ),
-        ])}
-        {args.blockers !== undefined && line(`ticket-${ticket.number}-blockers`, [<Text dimColor>{args.blockers}</Text>])}
-      </Box>
-      {pressArea(args.el, ticket.number)}
-    </Box>
-  )
+  return {
+    kind: 'ticket',
+    number: ticket.number,
+    width: zoom.width,
+    // As tall as the grid places it, else as its lines and the frame: the stripe takes every line.
+    height: args.height ?? lineCount + CARD_FRAME,
+    size: zoom.size,
+    ...(border === undefined ? {} : { border }),
+    stripe: stripeColor(ticket.status),
+    lines,
+  }
 }
 
 // A single chain as one card: a line per ticket, top to bottom, each its own
 // press target stretched across the card, `#31 ⊘ title`, the title cut to
-// the line; the stripe takes each line's status colour. Each line has a
-// press area of its own over it.
-export function drawChainCard(args: {
-  el: Elements
-  tickets: TicketView[]
-  chosen: number | null
-  chain: Chain
-  onPress: (number: number) => Promise<void>
-}): RenderElement {
-  const { Box, Text, Button } = args.el
+// the line; the stripe takes each line's status colour.
+export function chainFace(args: { tickets: TicketView[]; chosen: number | null; chain: Chain; zoom?: Zoom }): ChainFace {
+  const zoom = args.zoom ?? zoomOf(DEFAULT_ZOOM)
   // The card takes the colour of the chain's place it has: chosen over the others.
   const places = args.tickets.map(ticket => chainPlace(ticket.number, args.chosen, args.chain))
   const place = (['chosen', 'up', 'down'] as const).find(one => places.includes(one))
 
+  return {
+    kind: 'chain',
+    width: zoom.width,
+    height: chainHeight(args.tickets.length),
+    size: zoom.size,
+    border: place === undefined ? 'inactive' : CHAIN_COLOR[place],
+    rows: args.tickets.map(ticket => ({
+      stripe: stripeColor(ticket.status),
+      line: {
+        key: `ticket-${ticket.number}`,
+        ticket: ticket.number,
+        runs: [
+          ...lineStart(ticket.number, args.chosen, args.chain),
+          { text: T.mark[ticket.status], color: T.color[ticket.status], dimColor: T.isDim[ticket.status] },
+          ` ${fitTitle(ticket.title, lineChars(zoom.width) - usedBefore(ticket, args.chosen, args.chain))}`,
+        ],
+      },
+    })),
+  }
+}
+
+// What a card's drawing is told: what a press on a line does, and what lies
+// over a ticket's place on it (the board's press area), if anything.
+export type FaceHandlers = {
+  onPress: (ticket: number) => void | Promise<void>
+  over?: (ticket: number, size: { columns: number; rows: number }) => RenderElement
+}
+
+function drawRun(el: CardElements, run: Run): string | RenderElement {
+  const { Text } = el
+  if (typeof run === 'string') {
+    return run
+  }
+  const { text, ...props } = run
+
+  return <Text {...props}>{text}</Text>
+}
+
+// A Button of a card, its runs in the card's text size: as they are at `body`.
+function drawLine(el: CardElements, size: Zoom['size'], line: FaceLine, on: FaceHandlers): RenderElement {
+  const { Text, Button } = el
+  const runs = line.runs.map(run => drawRun(el, run))
+
+  return (
+    <Button key={line.key} plain onPress={() => on.onPress(line.ticket)}>
+      {size === 'body' ? runs : [<Text size={size}>{runs}</Text>]}
+    </Button>
+  )
+}
+
+// Draws a card from its face alone: no word or colour is chosen here.
+export function drawFace(el: CardElements, face: Face, on: FaceHandlers): RenderElement {
+  const { Box } = el
+  if (face.kind === 'chain') {
+    return (
+      <Box width={face.width} height={face.height} flexDirection="column" borderStyle="round" borderColor={face.border} backgroundColor="inverseText" paddingRight={1}>
+        {face.rows.map(row => (
+          <Box position="relative" flexDirection="row" height={1}>
+            <Box width={STRIPE_WIDTH} height={1} backgroundColor={row.stripe} />
+            <Box flexDirection="column" alignItems="stretch" flexGrow={1} flexShrink={1} paddingLeft={1}>
+              {drawLine(el, face.size, row.line, on)}
+            </Box>
+            {on.over?.(row.line.ticket, { columns: face.width, rows: 1 })}
+          </Box>
+        ))}
+      </Box>
+    )
+  }
+
   return (
     <Box
-      width={CARD_COLUMNS}
-      height={chainHeight(args.tickets.length)}
-      flexDirection="column"
+      position="relative"
+      width={face.width}
+      height={face.height}
+      flexDirection="row"
       borderStyle="round"
-      borderColor={place === undefined ? 'inactive' : CHAIN_COLOR[place]}
+      borderColor={face.border}
       backgroundColor="inverseText"
       paddingRight={1}
     >
-      {args.tickets.map(ticket => {
-        const start = lineStart(args.el, ticket.number, args.chosen, args.chain)
-        // What the line holds before its title, in characters.
-        const used = [chainMark(ticket.number, args.chosen, args.chain), `#${ticket.number} `, `${T.mark[ticket.status]} `].join('')
-
-        return (
-          <Box position="relative" flexDirection="row" height={1}>
-            <Box width={STRIPE_WIDTH} height={1} backgroundColor={stripeColor(ticket.status)} />
-            <Box flexDirection="column" alignItems="stretch" flexGrow={1} flexShrink={1} paddingLeft={1}>
-              <Button key={`ticket-${ticket.number}`} plain onPress={() => args.onPress(ticket.number)}>
-                {start}
-                <Text color={T.color[ticket.status]} dimColor={T.isDim[ticket.status]}>{T.mark[ticket.status]}</Text>
-                {` ${fitTitle(ticket.title, CARD_LINE - [...used].length)}`}
-              </Button>
-            </Box>
-            {pressArea(args.el, ticket.number)}
-          </Box>
-        )
-      })}
+      <Box width={STRIPE_WIDTH} height={face.height - CARD_FRAME} backgroundColor={face.stripe} />
+      <Box flexDirection="column" alignItems="stretch" flexGrow={1} flexShrink={1} paddingLeft={1}>
+        {face.lines.map(line => drawLine(el, face.size, line, on))}
+      </Box>
+      {on.over?.(face.number, { columns: face.width, rows: face.height })}
     </Box>
   )
 }

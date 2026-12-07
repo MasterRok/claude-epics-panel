@@ -59,10 +59,16 @@ export function stage(on: any, seed: Seed = {}) {
   const start: Loaded = { ...EMPTY_LOADED, ...seed.loaded }
   const state = memory({
     'epics.loaded': { shape: 'loaded-3', value: start },
-    'epics.view': { shape: 'view-1', value: { ...DEFAULT_VIEW, ...seed.view } },
+    'epics.view': { shape: 'view-2', value: { ...DEFAULT_VIEW, ...seed.view } },
   })
   const store = memory(seed.store ?? {})
-  const calls = { mcp: [] as { server: string; tool: string; args: Record<string, unknown> }[], gh: [] as string[][], opened: [] as { id: string; placement?: string }[] }
+  const calls = {
+    mcp: [] as { server: string; tool: string; args: Record<string, unknown> }[],
+    gh: [] as string[][],
+    opened: [] as { id: string; placement?: string }[],
+    // The pane's scroll as it reached the engine: what the mod let through, to where, from whom.
+    scrolls: [] as { by: number; offset: number; origin: string }[],
+  }
   const text = (body: unknown, isError = false) => ({ value: { content: [{ type: 'text', text: typeof body === 'string' ? body : JSON.stringify(body) }], isError } })
   on('command.register', () => ({ value: { command: 'epics' } }))
   on('ui.open', (_: unknown, e: any) => {
@@ -71,6 +77,11 @@ export function stage(on: any, seed: Seed = {}) {
     return { value: { isPlaced: true } }
   })
   on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('ui.scroll', (_: unknown, e: any) => {
+    calls.scrolls.push({ by: e.by, offset: e.offset, origin: e.origin.kind })
+
+    return {}
+  })
   on('ui.panes', () => ({ value: [{ id: 'epics', title: 'Эпики', isShown: true, isFocused: false, isPlaced: true }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('state.get', (_: unknown, e: any) => ({ value: state.get(`${e.plugin}.${e.key}`) }))
@@ -130,5 +141,32 @@ export function holds(node: any, key: string): boolean {
 
 // The card of ticket `n` in a mounted pane: the innermost rounded Box that holds its button.
 export async function cardOf(ui: any, n: number): Promise<any> {
-  return (await ui.findAll({ type: 'Box' })).filter((box: any) => box.props.borderStyle === 'round' && holds(box, `ticket-${n}`)).at(-1)
+  return (await findAll(ui, { type: 'Box' })).filter((box: any) => box.props.borderStyle === 'round' && holds(box, `ticket-${n}`)).at(-1)
+}
+
+// The flowchart's cards are drawn by its own surface module (`chart.tsx`): a
+// search of a mounted pane looks in the pane's tree and in the chart's.
+async function chartFound(ui: any, query: any): Promise<any[]> {
+  try {
+    return await ui.findAll({ ...query, in: 'chart' })
+  } catch {
+    return []
+  }
+}
+
+export async function findAll(ui: any, query: any): Promise<any[]> {
+  return [...(await ui.findAll(query)), ...(await chartFound(ui, query))]
+}
+
+export async function find(ui: any, query: any): Promise<any> {
+  return (await findAll(ui, query))[0]
+}
+
+// The chart's own tree as drawn, or undefined on the board.
+export async function chartDrawn(ui: any): Promise<any> {
+  try {
+    return await ui.drawn({ in: 'chart' })
+  } catch {
+    return undefined
+  }
 }

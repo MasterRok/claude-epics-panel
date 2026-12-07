@@ -1,6 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
+import { clampPan, rescalePan, stepZoom, zoomOf } from '../src/canvas'
+import type { Point, ZoomStep } from '../src/canvas'
 import type { ViewMode } from '../src/model'
 import { briefLink, isTypedPrompt, promptLine } from '../src/binding'
 import { buildPanel, epicOfSession } from '../src/panel-model'
@@ -24,10 +26,11 @@ import { setLocale, T } from '../src/text'
 import { drawBoard } from '../src/view/board'
 import { drawCard } from '../src/view/card'
 import { drawFlowchart } from '../src/view/flowchart'
+import type { ChartFrame } from '../src/view/flowchart'
 import type { TicketHandlers } from '../src/view/board'
 import { drawGlance, drawPanel } from '../src/view/panel'
 import type { PanelHandlers } from '../src/view/panel'
-import { pressedTicket, pressKey } from '../src/view/press-area'
+import { CHART_KEY, isAreaKey, postedMove, pressedTicket, pressKey } from '../src/view/press-area'
 
 const PANE = 'epics'
 const PREFS = 'prefs'
@@ -38,12 +41,24 @@ const SESSIONS_EVERY_MS = 5_000
 const SAME_CLICK_MS = 500
 const GITHUB_EVERY_MS = 60_000
 const BRIEFS_EVERY_MS = 60_000
+// How many rows the chart's window moves for each row the pane's wheel turn
+// counts: the pane is held within its slack (SLACK), so a turn counts a row or two.
+const WHEEL_ROWS = 3
+// The empty rows above and below the panel while the chart is on show. The
+// desktop tells the mod of the wheel only as the pane's own scroll (`ui.scroll`,
+// raised as the pane's scroll offset changes), so the pane must have room to
+// move either way: it is held SLACK rows down, and each turn is the chart's
+// while the pane is put back there.
+export const SLACK = 1
+// How long a call to put the pane back at its slack waits before another.
+const ALIGN_EVERY_MS = 1_000
+const ORIGIN: Point = { x: 0, y: 0 }
 
 // The mod's two state values. Every read and write of them is in this file.
 // Change a tag when the fields of its value change: it declines what an
 // earlier version stored, which outlives a reload.
 const loaded = atom({ plugin: 'epics', key: 'loaded' } as const, EMPTY_LOADED, { shape: 'loaded-3' })
-const view = atom({ plugin: 'epics', key: 'view' } as const, DEFAULT_VIEW, { shape: 'view-1' })
+const view = atom({ plugin: 'epics', key: 'view' } as const, DEFAULT_VIEW, { shape: 'view-2' })
 
 // Writes only when the read changed something: a write redraws the pane.
 async function refreshSessions($: EngineInterface): Promise<void> {
@@ -126,11 +141,11 @@ async function noteBrief($: EngineInterface, line: string): Promise<void> {
 // The view the owner left the panel in, kept for the next session.
 async function savePrefs($: EngineInterface): Promise<void> {
   const now = await read($, view)
-  await $.store.set(PREFS, { mode: now.mode, hideDone: now.hideDone })
+  await $.store.set(PREFS, { mode: now.mode, hideDone: now.hideDone, zoom: now.zoom })
 }
 
 async function restorePrefs($: EngineInterface): Promise<void> {
-  const prefs = (await $.store.get(PREFS)) as { mode?: ViewMode; hideDone?: boolean } | undefined | null
+  const prefs = (await $.store.get(PREFS)) as { mode?: ViewMode; hideDone?: boolean; zoom?: number } | undefined | null
   if (prefs === undefined || prefs === null) {
     return
   }
@@ -138,7 +153,90 @@ async function restorePrefs($: EngineInterface): Promise<void> {
     ...old,
     mode: prefs.mode === 'board' || prefs.mode === 'flow' ? prefs.mode : old.mode,
     hideDone: typeof prefs.hideDone === 'boolean' ? prefs.hideDone : old.hideDone,
+    zoom: typeof prefs.zoom === 'number' ? zoomOf(prefs.zoom).percent : old.zoom,
   }))
+}
+
+// The chart as last drawn, while the flowchart is on show: where its window
+// may move and how much room it has. Null on the board, before a drawing
+// and with no chart. What the pointer is over and which modifiers it last
+// saw held come from the chart's areas, by their keys; the wheel says neither.
+let chartFrame: ChartFrame | null = null
+// What the chart's room is taken short by, by the seat the pane was drawn in,
+// so that the panel and its slack are SLACK rows past the body each way: the
+// rows above the chart are a guess, put right by what a wheel turn reports
+// (`contentRows - bodyRows`). Negative where the guess was short.
+const fit = new Map<string, number>()
+let lastPlacement = 'dock'
+const MAX_FIT = 20
+let alignedAt: number | null = null
+
+// Puts the pane back at its slack, at most once a ALIGN_EVERY_MS: the
+// `ui.scroll` hook holds the pane there whatever is asked.
+async function alignPane($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  if (alignedAt !== null && now - alignedAt < ALIGN_EVERY_MS) {
+    return
+  }
+  alignedAt = now
+  await $.ui.scroll({ in: PANE, to: 'start' })
+}
+const hovered = new Map<string, boolean>()
+let isShiftHeld = false
+
+// What the pointer was over goes with the chart: another epic or view draws other areas.
+function forgetPointer(): void {
+  hovered.clear()
+  isShiftHeld = false
+}
+
+function isOverChart(): boolean {
+  return [...hovered.values()].some(Boolean)
+}
+
+// Moves the chart's window, kept over the chart; a write only when it moves.
+async function panTo($: EngineInterface, target: Point): Promise<boolean> {
+  const frame = chartFrame
+  const pan = frame === null ? target : clampPan(target, frame.bounds)
+  const now = await read($, view)
+  if (now.pan.x === pan.x && now.pan.y === pan.y) {
+    return false
+  }
+  await update($, view, old => ({ ...old, pan }))
+
+  return true
+}
+
+// Zooms a step, and moves the chart's window so what was in its middle stays there.
+async function zoomBy($: EngineInterface, step: ZoomStep): Promise<void> {
+  const frame = chartFrame
+  await update($, view, old => {
+    const zoom = stepZoom(old.zoom, step)
+    const pan = frame === null || old.mode !== 'flow' ? old.pan : rescalePan(old.pan, zoomOf(old.zoom), zoomOf(zoom), frame.room)
+
+    return zoom === old.zoom ? old : { ...old, zoom, pan }
+  })
+  await savePrefs($)
+}
+
+// A wheel turn over the chart: its window moves, sideways with Shift held.
+// The wheel does not zoom: the desktop scrolls the pane under a wheel turn
+// before the mod hears of it, so a zoom by the wheel shook the pane; the
+// header's buttons and the chart's keys zoom. False: the turn is not the
+// chart's, or the window cannot take it.
+async function wheelOnChart($: EngineInterface, by: number): Promise<boolean> {
+  if (!isOverChart() || by === 0) {
+    return false
+  }
+  const frame = chartFrame
+  const shown = await read($, view)
+  if (frame === null || shown.mode !== 'flow') {
+    return false
+  }
+  const move = by * WHEEL_ROWS
+  const target = isShiftHeld ? { x: shown.pan.x + move, y: shown.pan.y } : { x: shown.pan.x, y: shown.pan.y + move }
+
+  return panTo($, target)
 }
 
 // Chooses a ticket, or lets it go when it is the chosen one: a press on a
@@ -195,7 +293,7 @@ async function openPanel($: EngineInterface, placement?: 'full'): Promise<void> 
   const data = await read($, loaded)
   const own = epicOfSession(data, data.selfId)
   if (own !== undefined) {
-    await update($, view, old => (old.epicKey === own ? old : { ...old, epicKey: own, ticket: null, refusedOpen: null }))
+    await update($, view, old => (old.epicKey === own ? old : { ...old, epicKey: own, ticket: null, refusedOpen: null, pan: ORIGIN }))
   }
 }
 
@@ -324,16 +422,64 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // A press area of the pane's cards posts the ticket pressed
-  // (`press-area.tsx`); a post is taken only from that ticket's own area.
+  // The chart's module (`chart.tsx`) and the board's press areas
+  // (`press-area.tsx`) post a ticket clicked, taken from an area only for its
+  // own ticket and from the chart only for a ticket it shows; where a drag or
+  // a key left the chart's window; a zoom step; and what the pointer is over,
+  // with which modifiers held.
   on('ui.message', async ($, e, next) => {
-    const ticket = e.component === 'Pane' && e.requestId === PANE ? pressedTicket(e.data) : undefined
-    if (ticket === undefined || e.element !== pressKey(ticket)) {
+    if (e.component !== 'Pane' || e.requestId !== PANE || !isAreaKey(e.element)) {
       return next(e)
     }
-    await chooseBy($, ticket, 'area')
+    const key = e.element as string
+    const move = postedMove(e.data)
+    if (move.over !== undefined) {
+      hovered.set(key, move.over)
+    }
+    if (move.shift !== undefined) {
+      isShiftHeld = move.shift
+    }
+    const ticket = pressedTicket(e.data)
+    const isOwn = key === CHART_KEY ? (chartFrame?.tickets.includes(ticket ?? 0) ?? false) : key === pressKey(ticket ?? 0)
+    if (ticket !== undefined && isOwn) {
+      await chooseBy($, ticket, move.isButton ? 'button' : 'area')
+    }
+    if (move.pan !== undefined) {
+      await panTo($, move.pan)
+    }
+    if (move.zoom !== undefined) {
+      await zoomBy($, move.zoom)
+    }
 
     return {}
+  })
+
+  // The wheel over the chart moves the chart. The desktop says nothing of
+  // where the wheel turned (no `pointer`), so whether it is over the chart is
+  // the chart's word, and it raises `ui.scroll` only as the pane's own scroll
+  // moves, which it has done by then.
+  //
+  // With the chart on show the pane is held at its slack: every turn, the
+  // person's or a plugin's, puts it back there (`next` with that offset, which
+  // the desktop scrolls to), and the panel and its slack are learnt to stand
+  // SLACK rows past the body each way. On the board the pane scrolls as before.
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    const isPerson = e.origin.kind === 'person'
+    if (chartFrame === null) {
+      return next(e)
+    }
+    if (isPerson) {
+      const off = e.contentRows - e.bodyRows - 2 * SLACK
+      if (off !== 0) {
+        const learnt = fit.get(lastPlacement) ?? 0
+        fit.set(lastPlacement, Math.max(-MAX_FIT, Math.min(MAX_FIT, learnt + off)))
+        $.ui.invalidate('ui.render')
+      }
+      // A failed read must not take the pane's place with it.
+      await wheelOnChart($, e.by).catch(() => false)
+    }
+
+    return next({ ...e, offset: SLACK })
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -353,11 +499,12 @@ export const register: Register = (on, options) => {
         await $.ui.open(placement === 'full' ? { id: PANE, title: T.title, placement: 'full' } : { id: PANE, title: T.title })
       },
       setMode: async mode => {
-        await update($, view, old => ({ ...old, mode }))
+        forgetPointer()
+        await update($, view, old => ({ ...old, mode, pan: ORIGIN }))
         await savePrefs($)
       },
       toggleHideDone: async () => {
-        await update($, view, old => ({ ...old, hideDone: !old.hideDone }))
+        await update($, view, old => ({ ...old, hideDone: !old.hideDone, pan: ORIGIN }))
         await savePrefs($)
       },
       refresh: async () => {
@@ -366,9 +513,11 @@ export const register: Register = (on, options) => {
         await refreshGithub($, true)
       },
       chooseEpic: async key => {
-        await update($, view, old => ({ ...old, epicKey: key, ticket: null, refusedOpen: null }))
+        forgetPointer()
+        await update($, view, old => ({ ...old, epicKey: key, ticket: null, refusedOpen: null, pan: ORIGIN }))
       },
       openSession: sessionId => openSession($, sessionId),
+      zoom: step => zoomBy($, step),
     }
 
     const tickets: TicketHandlers = {
@@ -381,18 +530,33 @@ export const register: Register = (on, options) => {
       },
     }
 
-    return drawPanel({
+    // The flowchart, when it is drawn, says where its window may move.
+    chartFrame = null
+    lastPlacement = e.props.placement
+    const bodyRows = e.props.scroll?.bodyRows
+
+    const tree = drawPanel({
       el,
       model: buildPanel(data),
       loaded: data,
       view: chosen,
       bodyColumns: e.props.bodyColumns,
+      bodyRows: bodyRows === undefined ? undefined : bodyRows - (fit.get(lastPlacement) ?? 0),
       placement: e.props.placement,
-      body: epic =>
+      body: (epic, room) =>
         chosen.mode === 'board' ? (
           drawBoard({ el, epic, view: chosen, on: tickets })
         ) : (
-          drawFlowchart({ el, epic, raw: data.epics.find(one => `${one.repo}#${one.number}` === epic.key), view: chosen, on: tickets })
+          drawFlowchart({
+            el,
+            epic,
+            raw: data.epics.find(one => `${one.repo}#${one.number}` === epic.key),
+            view: chosen,
+            room,
+            framed: frame => {
+              chartFrame = frame
+            },
+          })
         ),
       card: epic => {
         const ticket = epic.tickets.find(one => one.number === chosen.ticket)
@@ -416,5 +580,21 @@ export const register: Register = (on, options) => {
       },
       on: handlers,
     })
+    if (chartFrame === null) {
+      return tree
+    }
+    // The chart is on show: the panel between its slack, and the pane put there.
+    if ((e.props.scroll?.offset ?? SLACK) !== SLACK) {
+      alignPane($).catch(() => undefined)
+    }
+    const { Box } = el
+
+    return (
+      <Box flexDirection="column">
+        <Box height={SLACK} />
+        {tree}
+        <Box height={SLACK} />
+      </Box>
+    )
   })
 }

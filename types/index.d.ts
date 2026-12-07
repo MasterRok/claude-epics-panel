@@ -59,6 +59,10 @@ export type ViewState = {
   ticket: number | null
   openWaves: string[]
   refusedOpen: string | null
+  // The zoom in percent (`src/canvas.ts`) and where the flowchart's window
+  // stands over the chart, in cells from its top left corner.
+  zoom: number
+  pan: { x: number; y: number }
 }
 
 declare module 'claude-code' {

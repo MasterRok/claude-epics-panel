@@ -13,11 +13,16 @@ const MODES: ViewMode[] = ['board', 'flow']
 
 // The pane's engine with a clock in memory: an area's press notes when it chose.
 const staged = (on: any, view: Seed['view']) => ({ ...stage(on, { loaded: seeded(), view }), clock: mock.clock(on, { now: 1_000 }) })
-// A left press on the area of ticket `n`, at a cell of it away from its text.
-const pressArea = (ui: any, n: number, at = { x: 26, y: 1 }) => ui.pointer({ type: 'down', button: 'left', ...at, in: `press-${n}` })
+// A left click on the area of ticket `n`, at a cell of it away from its text: the button down and up in place.
+const pressArea = async (ui: any, n: number, at = { x: 26, y: 1 }) => {
+  await ui.pointer({ type: 'down', button: 'left', ...at, in: `press-${n}` })
+  await ui.pointer({ type: 'up', button: 'left', ...at, in: `press-${n}` })
+}
 
-for (const mode of MODES) {
-  test(`${mode}: a left press anywhere on a card's area chooses its ticket, a second lets it go`, async ($, on) => {
+// On the wave board a card's press area hears the pointer; the flowchart's
+// cards are drawn by the chart's own module, which hears it there (`canvas.test.tsx`).
+for (const mode of ['board'] as ViewMode[]) {
+  test(`${mode}: a left click anywhere on a card's area chooses its ticket, a second lets it go`, async ($, on) => {
     const engine = staged(on, { mode })
     const ui = await $.ui.mount(PANE)
     await pressArea(ui, 728)
@@ -27,7 +32,7 @@ for (const mode of MODES) {
     await ui.unmount()
   })
 
-  test(`${mode}: a press on one card's area, then another's, moves the choice`, async ($, on) => {
+  test(`${mode}: a click on one card's area, then another's, moves the choice`, async ($, on) => {
     const engine = staged(on, { mode })
     const ui = await $.ui.mount(PANE)
     await pressArea(ui, 726)
@@ -36,7 +41,7 @@ for (const mode of MODES) {
     await ui.unmount()
   })
 
-  test(`${mode}: only the left button going down chooses: not the right one, a move or the button coming up`, async ($, on) => {
+  test(`${mode}: only a left click chooses: not the right button, a move, the pointer coming in or a left button coming up unpressed`, async ($, on) => {
     const engine = staged(on, { mode })
     const ui = await $.ui.mount(PANE)
     const at = { x: 3, y: 1, in: 'press-728' }
@@ -45,23 +50,31 @@ for (const mode of MODES) {
     await ui.pointer({ type: 'enter', ...at })
     await ui.pointer({ type: 'up', button: 'left', ...at })
     expect(engine.view().ticket).toBe(null)
+    // The left button going down is not yet a click: it chooses as it comes up.
+    await ui.pointer({ type: 'down', button: 'left', ...at })
+    expect(engine.view().ticket).toBe(null)
+    await ui.pointer({ type: 'up', button: 'left', ...at })
+    expect(engine.view().ticket).toBe(728)
     await ui.unmount()
   })
 
-  test(`${mode}: every card has an area over the whole of it, drawn after what it holds, that draws nothing`, async ($, on) => {
+  test(`${mode}: every card has an area over the whole of it, sized in cells as the card is, drawn after what it holds, that draws nothing`, async ($, on) => {
     staged(on, { mode })
     const ui = await $.ui.mount(PANE)
     const card = await cardOf(ui, 728)
     const area = nodes(card).at(-1)
     const client = nodes(area)[0]
     expect(card?.props.position).toBe('relative')
-    expect([area?.type, area?.props.position, area?.props.top, area?.props.left, area?.props.right, area?.props.bottom]).toEqual(['Box', 'absolute', 0, 0, 0, 0])
+    // The desktop leaves a `Client` of `100%` in an absolute Box one row tall: the area takes the card's own size in cells.
+    const size = [card?.props.width, card?.props.height]
+    expect(size.every(cells => typeof cells === 'number' && cells > 1)).toBe(true)
+    expect([area?.type, area?.props.position, area?.props.top, area?.props.left, area?.props.width, area?.props.height]).toEqual(['Box', 'absolute', 0, 0, ...size])
+    const props = { ticket: 728 }
     expect([client?.type, client?.props.key, client?.props.props, client?.props.width, client?.props.height]).toEqual([
       'Client',
       'press-728',
-      { ticket: 728 },
-      '100%',
-      '100%',
+      props,
+      ...size,
     ])
     // What the area's module draws: one empty Box.
     const drawn = await ui.drawn({ in: 'press-728' })
@@ -69,6 +82,9 @@ for (const mode of MODES) {
     await ui.unmount()
   })
 
+}
+
+for (const mode of MODES) {
   // The kit presses a Button or a Markdown link, not a Link: what it can show is that no area lies over the card.
   test(`${mode}: the floating card of the chosen ticket holds no area and is drawn after every one, so nothing covers «Открыть в GitHub»`, async ($, on) => {
     staged(on, { mode, ticket: 727 })

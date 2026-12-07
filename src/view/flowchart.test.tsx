@@ -7,13 +7,13 @@ import { epic723, sessions723 } from '../fixtures'
 import { reducedEdges, shownRows } from '../graph'
 import type { Epic, Ticket } from '../model'
 import { buildPanel, chainOf } from '../panel-model'
-import { cardOf, holds, nodes, PANE, stage, textOf, walk } from '../stage'
+import { cardOf, chartDrawn, find, findAll, holds, nodes, PANE, stage, textOf, walk } from '../stage'
 
 const SHOP = 'acme/shop'
 const seeded = () => ({ epics: [epic723()], sessions: sessions723(), repoOfCwd: { '/w/shop': SHOP }, githubAt: 0 })
-const button = async (ui: any, key: string): Promise<string | undefined> => (await ui.find({ type: 'Button', key }))?.text
+const button = async (ui: any, key: string): Promise<string | undefined> => (await find(ui, { type: 'Button', key }))?.text
 const hasText = async (ui: any, text: string): Promise<boolean> =>
-  (await ui.findAll({ type: 'Text' })).some((found: any) => found.text === text)
+  (await findAll(ui, { type: 'Text' })).some((found: any) => found.text === text)
 
 const START_723 = '#723 Уведомления о заказах · ✓ 2/8'
 // The chart of epic 723 with done hidden, as the view lays it out: nothing in
@@ -41,7 +41,7 @@ const lines723 = (chosen: number | null) => {
 }
 // The lines as drawn: the absolutely placed Boxes with nothing in them, in drawing order.
 const drawnLines = async (ui: any) =>
-  (await ui.findAll({ type: 'Box' }))
+  (await findAll(ui, { type: 'Box' }))
     .filter((box: any) => box.props.position === 'absolute' && walk(box).length === 1)
     .map((box: any) => ({ left: box.props.left, top: box.props.top, width: box.props.width, height: box.props.height, color: box.props.backgroundColor }))
 
@@ -74,10 +74,11 @@ const chainEpic = (): Epic => {
 const chained = () => ({ epics: [chainEpic()], sessions: [], repoOfCwd: { '/w/shop': SHOP }, githubAt: 0 })
 // The cards as placed in the chart: the first ticket number in each, where it sits and how tall it is.
 const placedCards = async (ui: any): Promise<{ number: number; col: number; row: number; height: number }[]> =>
-  (await ui.findAll({ type: 'Box' }))
+  (await findAll(ui, { type: 'Box' }))
     .filter((box: any) => box.props.position === 'absolute' && walk(box).some(node => node.type === 'Button'))
     .map((box: any) => ({ number: Number(/#(\d+)/.exec(box.text)?.[1]), col: box.props.left, row: box.props.top, height: box.props.height }))
-const chartOf = async (ui: any): Promise<any> => (await ui.findAll({ type: 'Box' })).find((box: any) => box.props.overflowX === 'scroll')
+// The chart's window: the Box that cuts off what the pan leaves outside it.
+const chartOf = async (ui: any): Promise<any> => (await findAll(ui, { type: 'Box' })).find((box: any) => box.props.overflow === 'hidden')
 const firstText = (node: any): any => walk(node).slice(1).find(one => one.type === 'Text')
 
 test('the chart grows from a start block: the epic and what is done of it, bold on a rounded pill above the first row', async ($, on) => {
@@ -133,8 +134,8 @@ test('with done shown, closed tickets are blocks too', async ($, on) => {
 test('lines are thin Boxes, with no monospaced grid and no character art', async ($, on) => {
   stage(on, { loaded: seeded() })
   const ui = await $.ui.mount(PANE)
-  expect((await ui.findAll({ type: 'Box' })).some((box: any) => box.props.mono === true)).toBe(false)
-  expect(await ui.findAll({ type: 'Text', text: /^[ │─┌┐└┘├┤┬┴┼]+$/ })).toEqual([])
+  expect((await findAll(ui, { type: 'Box' })).some((box: any) => box.props.mono === true)).toBe(false)
+  expect(await findAll(ui, { type: 'Text', text: /^[ │─┌┐└┘├┤┬┴┼]+$/ })).toEqual([])
   // With no ticket chosen every line is neutral.
   const lines = await drawnLines(ui)
   expect(lines).toEqual(lines723(null))
@@ -164,14 +165,16 @@ test('in a folded chart a link between two groups takes the place of the link be
   await ui.unmount()
 })
 
-test('cards sit where the layout puts them, one block in size, in a chart that scrolls sideways', async ($, on) => {
+test('cards sit where the layout puts them, one block in size, in a window that takes the room the pane leaves', async ($, on) => {
   stage(on, { loaded: seeded() })
   const ui = await $.ui.mount(PANE)
   const layout = layout723()
   const chart = await chartOf(ui)
+  // 206 columns less the padding, the epics column and the gap; 56 rows less the eight drawn above the chart.
+  expect([chart?.props.position, chart?.props.width, chart?.props.height]).toEqual(['relative', 158, 48])
   // The start two lines tall, a gap of three lines (one channel), three rows of blocks three lines tall,
-  // a gap of five lines (three channels) and one of three (one channel), then the scrollbar's row.
-  expect([chart?.props.position, chart?.props.width, chart?.props.height]).toEqual(['relative', layout.width, 23])
+  // a gap of five lines (three channels) and one of three (one channel).
+  expect(layout.height).toBe(22)
   expect(await placedCards(ui)).toEqual(layout.blocks)
   // A single card is three cells tall: a status line, a title line and the border.
   expect(BLOCK.height).toBe(3)
@@ -180,14 +183,14 @@ test('cards sit where the layout puts them, one block in size, in a chart that s
   await ui.unmount()
 })
 
-test('the chart keeps a free row under its lowest card, where the sideways scrollbar draws without covering it', async ($, on) => {
+test('a chart smaller than the window starts in its top left corner, the rest of it free canvas', async ($, on) => {
   stage(on, { loaded: seeded() })
   const ui = await $.ui.mount(PANE)
   const layout = layout723()
   const chart = await chartOf(ui)
   const lowest = Math.max(...layout.blocks.map(block => block.row + block.height))
   expect(lowest).toBe(layout.height)
-  expect(chart?.props.height).toBe(layout.height + 1)
+  expect(chart?.props.height > lowest && chart?.props.width > layout.width).toBe(true)
   await ui.unmount()
 })
 
@@ -255,8 +258,8 @@ test('a chain card is as tall as its lines and the frame, with its stripe colour
   const layout = layoutFlow(rows, [[30, 34], [30, 35]], BLOCK, new Map([[30, 5]]), start)
   expect(await placedCards(ui)).toEqual(layout.blocks)
   expect(layout.blocks.map(block => [block.number, block.row, block.height])).toEqual([[30, 4, 5], [34, 12, 3], [35, 12, 3]])
-  // The lowest cards end on line 15, the scrollbar's row is under them.
-  expect((await chartOf(ui))?.props.height).toBe(16)
+  // The lowest cards end on line 15, well inside the window.
+  expect((await chartOf(ui))?.props.height).toBeGreaterThan(15)
   await ui.unmount()
 })
 
@@ -315,30 +318,20 @@ test('the wave board keeps one card per ticket', async ($, on) => {
   await ui.unmount()
 })
 
-test('in a folded chain a left press on a line\'s area chooses that line\'s ticket', async ($, on) => {
+test('in a folded chain a left click on a line chooses that line\'s ticket', async ($, on) => {
   const staged = stage(on, { loaded: chained(), view: { hideDone: false } })
   mock.clock(on)
   const ui = await $.ui.mount(PANE)
+  // The chain card is the first block: its lines are a row each, under half a row of border,
+  // so the middle of a cell, where a click without fine places lands, is on line `index` in the card's row `index`.
+  const block = (await placedCards(ui))[0]
   const chosen: (number | null)[] = []
-  for (const n of [30, 31, 32, 33]) {
-    await ui.pointer({ type: 'down', button: 'left', x: 25, y: 0, in: `press-${n}` })
+  for (const index of [0, 1, 2, 3]) {
+    const at = { x: (block?.col ?? 0) + 25, y: (block?.row ?? 0) + index, in: 'chart' }
+    await ui.pointer({ type: 'down', button: 'left', ...at })
+    await ui.pointer({ type: 'up', button: 'left', ...at })
     chosen.push(staged.view().ticket)
   }
   expect(chosen).toEqual([30, 31, 32, 33])
-  await ui.unmount()
-})
-
-test('the area of a chain card\'s line lies over that line alone, after what it holds', async ($, on) => {
-  stage(on, { loaded: chained(), view: { hideDone: false } })
-  const ui = await $.ui.mount(PANE)
-  const card = await cardOf(ui, 30)
-  const lines = walk(card).filter(node => node.type === 'Box' && node.props.position === 'relative')
-  const drawn = lines.map(line => {
-    const area = nodes(line).at(-1)
-    const client = walk(area).find(node => node.type === 'Client')
-
-    return [line.props.height, area?.props.position, client?.props.key, walk(line).filter(node => node.type === 'Button').map(node => node.props.key)]
-  })
-  expect(drawn).toEqual([30, 31, 32, 33].map(n => [1, 'absolute', `press-${n}`, [`ticket-${n}`]]))
   await ui.unmount()
 })

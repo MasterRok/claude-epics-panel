@@ -25,4 +25,6 @@ export const DEFAULT_VIEW: ViewState = {
   ticket: null,
   openWaves: [],
   refusedOpen: null,
+  zoom: 100,
+  pan: { x: 0, y: 0 },
 }

@@ -3,7 +3,7 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from '../test-kit'
 import { epic723, sessions723 } from '../fixtures'
 import type { ViewMode } from '../model'
-import { cardOf, PANE, stage, textOf, walk } from '../stage'
+import { cardOf, find, findAll, PANE, stage, textOf, walk } from '../stage'
 
 const SHOP = 'acme/shop'
 const seeded = () => ({ epics: [epic723()], sessions: sessions723(), repoOfCwd: { '/w/shop': SHOP }, githubAt: 0 })
@@ -20,14 +20,14 @@ for (const mode of MODES) {
     const ui = await $.ui.mount(PANE)
     const card = await cardOf(ui, 726)
     expect([card?.props.width, card?.props.backgroundColor]).toEqual([30, 'inverseText'])
-    expect((await ui.findAll({ type: 'Box' })).some((box: any) => box.props.mono === true)).toBe(false)
+    expect((await findAll(ui, { type: 'Box' })).some((box: any) => box.props.mono === true)).toBe(false)
     await ui.unmount()
   })
 
   test(`${mode}: the first line is number, mark and status, the title under it`, async ($, on) => {
     stage(on, { loaded: seeded(), view: { mode } })
     const ui = await $.ui.mount(PANE)
-    expect((await ui.find({ type: 'Button', key: 'ticket-728' }))?.text).toBe('#728 ○ готов к запуску')
+    expect((await find(ui, { type: 'Button', key: 'ticket-728' }))?.text).toBe('#728 ○ готов к запуску')
     const title = titleOf(await cardOf(ui, 726))
     // In the chart one line cut with an ellipsis (the desktop table keeps no
     // `wrap`: it always cuts at the end), on the board two lines at most.

@@ -4,6 +4,7 @@
 // the heading comes from `body` (the flowchart or the board).
 import type { RenderElement, Elements as SurfaceElements } from 'claude-code'
 
+import type { Room, ZoomStep } from '../canvas'
 import type { Loaded, SessionRow, ViewMode, ViewState } from '../model'
 import type { EpicView, PanelModel } from '../panel-model'
 import { fitTitle, hhmm, T } from '../text'
@@ -20,6 +21,7 @@ export type PanelHandlers = {
   refresh: () => Promise<void>
   chooseEpic: (key: string) => Promise<void>
   openSession: (sessionId: string) => Promise<void>
+  zoom: (step: ZoomStep) => Promise<void>
 }
 
 const LEFT_COLUMNS = 44
@@ -34,6 +36,12 @@ const BY_STATE = { needs_input: 'needs', failed: 'failed', working: 'working', u
 // The GitHub problems under which no epic can be read at all, so the panel
 // lists the sessions it knows instead.
 const NO_GITHUB: ReadonlySet<string> = new Set(['missing', 'signed-out'])
+// Rows the pane draws above the chart, whatever is shown: the header, the gap
+// under it, the heading or the Select (two each), the orchestrator line, the
+// chart's own gap, and one for controls drawn taller than a cell.
+const ROWS_ABOVE = 1 + 1 + 2 + 1 + 1 + 1
+// The fewest rows the chart's window takes, however little room the pane has.
+const MIN_CHART_ROWS = 8
 
 // The epic the panel shows: the chosen one, or the first when none is chosen
 // or the chosen one is gone.
@@ -114,10 +122,13 @@ export function drawPanel(args: {
   loaded: Loaded
   view: ViewState
   bodyColumns: number
+  // The rows the pane's body has, where the surface says.
+  bodyRows?: number
   // Where the surface seated the pane: beside the chat the epics are one
   // Select above the epic, on the whole window a column on the left.
   placement: 'dock' | 'inline' | 'full'
-  body: (epic: EpicView) => RenderElement
+  // The chart of the chosen epic, in the room left under the heading.
+  body: (epic: EpicView, room: Room) => RenderElement
   // The floating card of the chosen ticket, or nothing.
   card: (epic: EpicView) => RenderElement | null
   on: PanelHandlers
@@ -129,6 +140,16 @@ export function drawPanel(args: {
   const isSide = args.placement !== 'full'
   const fresh = freshness(loaded)
   const notes = loaded.notes.map(note => <Text dimColor>{note}</Text>)
+  const leftColumns = args.bodyColumns < NARROW_BELOW ? LEFT_COLUMNS_NARROW : LEFT_COLUMNS
+  const isRefused = epic?.orchestrator !== undefined && view.refusedOpen === epic.orchestrator.session.id
+  // The room under the heading: the body less the padding, and on the whole
+  // window less the epics column and the gap; the rows less what is drawn
+  // above the chart and, beside the chat, the notes under it.
+  const above = ROWS_ABOVE + (fresh === '' ? 0 : 1) + (problem === undefined ? 0 : 1) + (loaded.sessionsFailed ? 1 : 0) + (isRefused ? 2 : 0)
+  const room: Room = {
+    columns: Math.max(1, args.bodyColumns - 2 - (isSide ? 0 : leftColumns + 2)),
+    rows: Math.max(MIN_CHART_ROWS, (args.bodyRows ?? Number.POSITIVE_INFINITY) - above - (isSide ? notes.length : 0)),
+  }
   // `label` names what is done: the epic's title in a row, its project in
   // the heading, where the title stands right above.
   const progress = (one: EpicView, label: string): RenderElement => (
@@ -169,6 +190,16 @@ export function drawPanel(args: {
           {T.mode.board}
         </Button>
         <Button key="hide-done" onPress={() => on.toggleHideDone()}>{`${view.hideDone ? '☑' : '☐'} ${T.hideDone}`}</Button>
+        {/* The zoom: out, back to 100% by its own figure, in. + and - on the chart do the same. */}
+        <Box flexDirection="row" gap={1} alignItems="center">
+          <Button key="zoom-out" onPress={() => on.zoom('out')}>
+            −
+          </Button>
+          <Button key="zoom-reset" plain onPress={() => on.zoom('reset')}>{`${view.zoom}%`}</Button>
+          <Button key="zoom-in" onPress={() => on.zoom('in')}>
+            +
+          </Button>
+        </Box>
         <Box flexGrow={1} />
         <Button key="refresh" onPress={() => on.refresh()}>
           {T.refresh}
@@ -207,7 +238,7 @@ export function drawPanel(args: {
       {epic !== undefined && (
         <Box flexDirection="row" gap={2} marginTop={1}>
           {!isSide && (
-            <Box flexDirection="column" width={args.bodyColumns < NARROW_BELOW ? LEFT_COLUMNS_NARROW : LEFT_COLUMNS} flexShrink={0}>
+            <Box flexDirection="column" width={leftColumns} flexShrink={0}>
               {model.projects.flatMap(project => [
                 <Text dimColor>{project.name}</Text>,
                 ...project.epics.map(epicRow),
@@ -245,7 +276,7 @@ export function drawPanel(args: {
                 {epic.orchestrator.session.link !== undefined && <Text>{epic.orchestrator.session.link}</Text>}
               </Box>
             )}
-            {args.body(epic)}
+            {args.body(epic, room)}
             {isSide && notes}
             {args.card(epic)}
           </Box>

@@ -4,7 +4,7 @@ import { test } from '../test-kit'
 import { epic723, sessions723 } from '../fixtures'
 import { DICTIONARIES, LOCALES } from '../i18n/locale'
 import type { Epic, SessionRow, ViewMode } from '../model'
-import { PANE, stage } from '../stage'
+import { find, findAll, PANE, stage } from '../stage'
 
 const SHOP = 'acme/shop'
 const ascii = (text: string): string => text.replace(/[^\x00-\x7F]+/g, 'x')
@@ -25,7 +25,7 @@ const latin = () => {
 
 // Every text of the pane: its Texts, and the labels of its Buttons and Links.
 async function drawn(ui: any): Promise<string> {
-  const found = (await Promise.all(['Text', 'Button', 'Link'].map(type => ui.findAll({ type })))).flat()
+  const found = (await Promise.all(['Text', 'Button', 'Link'].map(type => findAll(ui, { type })))).flat()
 
   return found.map((one: any) => String(one.text ?? '')).join('\n')
 }

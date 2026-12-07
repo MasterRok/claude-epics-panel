@@ -38,6 +38,7 @@ A mod installed at the user scope from a terminal loads in the desktop app's ses
 - It opens on the epic of the session you press it in: the epic of the ticket that session works on, else the one it orchestrates, else the first epic of its repository.
 - «Full window» in its header gives it the whole window, «Beside chat» brings it back.
 - «Flowchart» (top-down) and «Wave board» switch the view of the chosen epic; a click on a ticket opens its card with «Open session» and «Open in GitHub».
+- The flowchart is a canvas: drag it anywhere to move it, as on a phone; the wheel over it scrolls it (sideways with Shift). `−` and `+` in the header zoom, from 50% to 150%, and the percentage between them goes back to 100%. Zoomed out a card is one short line, zoomed in it is wider and shows more of its title; the zoom sizes the wave board's cards as well and is kept for the next session. After a click on the chart, `+`, `-`, `0` and the arrow keys work too.
 - What one session read last is kept for all of them: the panel opens at once on that, under its own time, and then reads GitHub again.
 
 ## Language

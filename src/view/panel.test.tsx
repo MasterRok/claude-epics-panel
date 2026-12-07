@@ -98,8 +98,8 @@ test('the switch changes the view and keeps the chosen epic and ticket', async (
   const staged = stage(on, { loaded: seeded(), view: { epicKey: KEY, ticket: 727 } })
   const ui = await $.ui.mount(PANE)
   await ui.press({ key: 'mode-board' })
-  expect(staged.view()).toEqual({ mode: 'board', hideDone: true, epicKey: KEY, ticket: 727, openWaves: [], refusedOpen: null })
-  expect(staged.store.get('prefs').value).toEqual({ mode: 'board', hideDone: true })
+  expect(staged.view()).toEqual({ mode: 'board', hideDone: true, epicKey: KEY, ticket: 727, openWaves: [], refusedOpen: null, zoom: 100, pan: { x: 0, y: 0 } })
+  expect(staged.store.get('prefs').value).toEqual({ mode: 'board', hideDone: true, zoom: 100 })
   await ui.unmount()
 })
 
@@ -108,7 +108,7 @@ test('hiding done is a switch too, and is remembered', async ($, on) => {
   const ui = await $.ui.mount(PANE)
   await ui.press({ key: 'hide-done' })
   expect(staged.view().hideDone).toBe(false)
-  expect(staged.store.get('prefs').value).toEqual({ mode: 'flow', hideDone: false })
+  expect(staged.store.get('prefs').value).toEqual({ mode: 'flow', hideDone: false, zoom: 100 })
   await ui.unmount()
 })
 
@@ -297,7 +297,7 @@ test('beside the chat, the chart comes right after the Select, and notes go unde
   const order = walk(await ui.drawn())
   const at = (test: (node: any) => boolean): number => order.findIndex(test)
   const select = at(node => node.type === 'Select')
-  const chart = at(node => node.props?.overflowX === 'scroll')
+  const chart = at(node => node.type === 'Client' && node.props?.key === 'chart')
   const note = at(node => node.type === 'Text' && textOf(node) === 'Не удалось прочитать o/secret')
   expect(select >= 0 && select < chart && chart < note).toBe(true)
   // The Select names the epic, so no heading repeats it between the Select and the chart.
